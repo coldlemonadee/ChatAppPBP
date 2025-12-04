@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "622308117492",
+    "project_id": "chatapppbp-e6625",
+    "storage_bucket": "chatapppbp-e6625.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:622308117492:android:618fe1e063f302882387a1",
+        "android_client_info": {
+          "package_name": "com.chatapppbp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDSMZ0QU8_GzDBXXOkm0ai5jrF0ZG8SXBQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
