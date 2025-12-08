@@ -1,5 +1,5 @@
 // screens/LoginScreen.tsx
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -9,23 +9,31 @@ import {
   Alert,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import {
-  auth,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-} from "../firebase";
 
-const LoginScreen: React.FC = () => {
+type Props = {
+  navigation: any;
+};
+
+const LoginScreen: React.FC<Props> = ({ navigation }) => {
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
 
-  const saveLoginInfo = async (emailValue: string) => {
-    try {
-      await AsyncStorage.setItem("lastUserEmail", emailValue);
-    } catch (e) {
-      console.log("Gagal simpan email:", e);
-    }
-  };
+  // AUTO-LOGIN: kalau sudah pernah login, langsung ke Chat
+  useEffect(() => {
+    const checkAutoLogin = async () => {
+      try {
+        const savedEmail = await AsyncStorage.getItem("currentUserEmail");
+        const savedPass = await AsyncStorage.getItem("currentUserPassword");
+        if (savedEmail && savedPass) {
+          navigation.replace("Chat");
+        }
+      } catch (e) {
+        console.log("Gagal cek auto-login:", e);
+      }
+    };
+
+    checkAutoLogin();
+  }, [navigation]);
 
   const handleRegister = async () => {
     if (!email || !password) {
@@ -34,11 +42,13 @@ const LoginScreen: React.FC = () => {
     }
 
     try {
-      await createUserWithEmailAndPassword(auth, email, password);
-      await saveLoginInfo(email);
-    } catch (error: any) {
-      console.log(error);
-      Alert.alert("Error", error.message ?? "Gagal register");
+      await AsyncStorage.setItem("currentUserEmail", email);
+      await AsyncStorage.setItem("currentUserPassword", password);
+      Alert.alert("Register berhasil", "Akun disimpan di perangkat ini.");
+      navigation.replace("Chat");
+    } catch (e) {
+      console.log("Gagal register:", e);
+      Alert.alert("Error", "Gagal menyimpan akun.");
     }
   };
 
@@ -49,11 +59,20 @@ const LoginScreen: React.FC = () => {
     }
 
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      await saveLoginInfo(email);
-    } catch (error: any) {
-      console.log(error);
-      Alert.alert("Error", error.message ?? "Gagal login");
+      const savedEmail = await AsyncStorage.getItem("currentUserEmail");
+      const savedPass = await AsyncStorage.getItem("currentUserPassword");
+
+      if (savedEmail === email && savedPass === password) {
+        navigation.replace("Chat");
+      } else {
+        Alert.alert(
+          "Login gagal",
+          "Email / password salah atau akun belum terdaftar."
+        );
+      }
+    } catch (e) {
+      console.log("Gagal login:", e);
+      Alert.alert("Error", "Terjadi kesalahan saat login.");
     }
   };
 
@@ -84,7 +103,8 @@ const LoginScreen: React.FC = () => {
       </View>
 
       <Text style={styles.hint}>
-        Autentikasi: Email / Username + Password (Firebase Auth)
+        Akun disimpan lokal (AsyncStorage) dan akan auto-login saat aplikasi
+        dibuka lagi.
       </Text>
     </View>
   );

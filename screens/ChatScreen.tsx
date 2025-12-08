@@ -7,55 +7,88 @@ import {
   Button,
   FlatList,
   StyleSheet,
-  Image,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
-  auth,
   messagesCollection,
   addDoc,
   serverTimestamp,
   query,
   orderBy,
   onSnapshot,
-  signOut,
-  storage,
-  ref,
-  uploadBytes,
-  getDownloadURL,
 } from "../firebase";
 import { DocumentData } from "firebase/firestore";
-import { launchImageLibrary, Asset } from "react-native-image-picker";
 
 type ChatMessage = {
   id: string;
   text: string;
   user: string;
-  imageUrl: string | null;
   createdAt?: any;
 };
 
-const ChatScreen: React.FC = () => {
+type Props = {
+  navigation: any;
+};
+
+const ChatScreen: React.FC<Props> = ({ navigation }) => {
+  const [userName, setUserName] = useState<string>("Anon");
   const [message, setMessage] = useState<string>("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
-  const currentUser = auth.currentUser;
-  const userName = currentUser?.email ?? "Anon";
+  useEffect(() => {
+    const init = async () => {
+      try {
+        const savedEmail = await AsyncStorage.getItem("currentUserEmail");
+        if (savedEmail) setUserName(savedEmail);
 
-  // Load history dari local storage
-  const loadLocalMessages = async () => {
-    try {
-      const json = await AsyncStorage.getItem("chatMessages");
-      if (json) {
-        const parsed = JSON.parse(json) as ChatMessage[];
-        setMessages(parsed);
+        const local = await AsyncStorage.getItem("chatMessages");
+        if (local) {
+          const parsed = JSON.parse(local) as ChatMessage[];
+          setMessages(parsed);
+        }
+      } catch (e) {
+        console.log("Gagal load awal:", e);
       }
-    } catch (e) {
-      console.log("Gagal load history:", e);
-    }
-  };
 
-  // Simpan history ke local storage
+      const q = query(messagesCollection, orderBy("createdAt", "asc"));
+      const unsubscribe = onSnapshot(
+        q,
+        (snapshot) => {
+          const list: ChatMessage[] = [];
+          snapshot.forEach((doc) => {
+            const data = doc.data() as DocumentData & {
+              text?: string;
+              user?: string;
+              createdAt?: any;
+            };
+
+            list.push({
+              id: doc.id,
+              text: data.text ?? "",
+              user: data.user ?? "Unknown",
+              createdAt: data.createdAt,
+            });
+          });
+          setMessages(list);
+          saveLocalMessages(list);
+        },
+        (error) => {
+          console.log("Error snapshot (mungkin offline):", error);
+        }
+      );
+
+      return unsubscribe;
+    };
+
+    const unsubPromise = init();
+
+    return () => {
+      Promise.resolve(unsubPromise).then((unsub: any) => {
+        if (typeof unsub === "function") unsub();
+      });
+    };
+  }, []);
+
   const saveLocalMessages = async (msgs: ChatMessage[]) => {
     try {
       await AsyncStorage.setItem("chatMessages", JSON.stringify(msgs));
@@ -64,44 +97,6 @@ const ChatScreen: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    // pertama kali: tampilkan history lokal dulu
-    loadLocalMessages();
-
-    // lalu dengarkan perubahan real-time dari Firestore
-    const q = query(messagesCollection, orderBy("createdAt", "asc"));
-
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const list: ChatMessage[] = [];
-        snapshot.forEach((doc) => {
-          const data = doc.data() as DocumentData & {
-            text?: string;
-            user?: string;
-            imageUrl?: string | null;
-            createdAt?: any;
-          };
-
-          list.push({
-            id: doc.id,
-            text: data.text ?? "",
-            user: data.user ?? "Unknown",
-            imageUrl: data.imageUrl ?? null,
-            createdAt: data.createdAt,
-          });
-        });
-        setMessages(list);
-        saveLocalMessages(list);
-      },
-      (error) => {
-        console.log("Error snapshot (mungkin offline):", error);
-      }
-    );
-
-    return unsubscribe;
-  }, []);
-
   const sendMessage = async () => {
     if (!message.trim()) return;
 
@@ -109,7 +104,6 @@ const ChatScreen: React.FC = () => {
       await addDoc(messagesCollection, {
         text: message,
         user: userName,
-        imageUrl: null,
         createdAt: serverTimestamp(),
       });
       setMessage("");
@@ -118,48 +112,14 @@ const ChatScreen: React.FC = () => {
     }
   };
 
-  const sendImage = async () => {
-    launchImageLibrary(
-      { mediaType: "photo", selectionLimit: 1 },
-      async (response) => {
-        if (response.didCancel) return;
-        if (response.errorCode) {
-          console.log("ImagePicker Error:", response.errorMessage);
-          return;
-        }
-
-        const asset: Asset | undefined = response.assets?.[0];
-        if (!asset || !asset.uri) return;
-
-        try {
-          const fileName = asset.fileName ?? `img_${Date.now()}.jpg`;
-
-          const res = await fetch(asset.uri);
-          const blob = await res.blob();
-
-          const imageRef = ref(storage, `chat_images/${fileName}`);
-          await uploadBytes(imageRef, blob);
-          const downloadUrl = await getDownloadURL(imageRef);
-
-          await addDoc(messagesCollection, {
-            text: "",
-            user: userName,
-            imageUrl: downloadUrl,
-            createdAt: serverTimestamp(),
-          });
-        } catch (e) {
-          console.log("Gagal upload gambar:", e);
-        }
-      }
-    );
-  };
-
   const handleLogout = async () => {
     try {
-      await signOut(auth);
+      await AsyncStorage.removeItem("currentUserEmail");
+      await AsyncStorage.removeItem("currentUserPassword");
     } catch (e) {
-      console.log("Gagal logout:", e);
+      console.log("Gagal hapus data user:", e);
     }
+    navigation.replace("Login");
   };
 
   const renderItem = ({ item }: { item: ChatMessage }) => {
@@ -173,13 +133,7 @@ const ChatScreen: React.FC = () => {
         ]}
       >
         <Text style={styles.sender}>{item.user}</Text>
-        {item.text ? <Text>{item.text}</Text> : null}
-        {item.imageUrl ? (
-          <Image
-            source={{ uri: item.imageUrl }}
-            style={styles.image}
-          />
-        ) : null}
+        <Text>{item.text}</Text>
       </View>
     );
   };
@@ -206,10 +160,6 @@ const ChatScreen: React.FC = () => {
           onChangeText={setMessage}
         />
         <Button title="Kirim" onPress={sendMessage} />
-      </View>
-
-      <View style={styles.imageRow}>
-        <Button title="Upload Gambar" onPress={sendImage} />
       </View>
     </View>
   );
@@ -248,10 +198,6 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 6,
   },
-  imageRow: {
-    paddingHorizontal: 10,
-    paddingBottom: 10,
-  },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -262,12 +208,6 @@ const styles = StyleSheet.create({
   },
   headerText: {
     fontSize: 12,
-  },
-  image: {
-    width: 160,
-    height: 160,
-    marginTop: 6,
-    borderRadius: 8,
   },
 });
 
